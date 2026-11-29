@@ -27,6 +27,9 @@
 
 ## Overview
 
+<img width="1915" height="850" alt="image" src="https://github.com/user-attachments/assets/c427a8fb-7dae-4ad1-92ff-6da40edac719" />
+
+
 **KaryaSetu** (*"Bridge to Work"*) is an editorial-grade, low-footprint career intelligence and Applicant Tracking System (ATS) diagnostic engine. Built on **FastAPI** and **NVIDIA NIM** inference endpoints, it parses multi-format resumes, computes multi-signal compatibility against specific Job Descriptions or standalone industry rubrics, and continuously indexes live openings from direct corporate ATS feeds.
 
 Engineered specifically to operate comfortably inside a **512 MB RAM** cloud container without heavy numerical dependencies (`numpy`/`torch`), KaryaSetu combines deterministic lexical-vector scoring with SHA-256 response caching to eliminate redundant inference calls and deliver sub-second repeat evaluations.
