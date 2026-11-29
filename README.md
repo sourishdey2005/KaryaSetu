@@ -12,6 +12,7 @@
 
 **Career Telemetry, Deterministic ATS Benchmarking & Live Role Indexing Engine**
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-karyasetu--h3ma.onrender.com-1B4332?style=flat-square&logo=render&logoColor=white)](https://karyasetu-h3ma.onrender.com/)
 [![Python](https://img.shields.io/badge/Python-3.11-141518?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![NVIDIA NIM](https://img.shields.io/badge/NVIDIA-NIM%20Inference-76B900?style=flat-square&logo=nvidia&logoColor=white)](https://build.nvidia.com/)
@@ -19,7 +20,7 @@
 [![Render](https://img.shields.io/badge/Render-512MB%20Optimized-46E3B7?style=flat-square&logo=render&logoColor=141518)](https://render.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-5C5F66?style=flat-square)](LICENSE)
 
-[Overview](#overview) • [System Architecture](#system-architecture) • [Tech Stack](#technology-stack) • [Local Setup](#local-development-setup) • [Cloud Deployment](#cloud-deployment-render) • [API Reference](#api-reference)
+[**Live Application →**](https://karyasetu-h3ma.onrender.com/) • [Overview](#overview) • [System Architecture](#system-architecture) • [Tech Stack](#technology-stack) • [Local Setup](#local-development-setup) • [Cloud Deployment](#cloud-deployment-render) • [API Reference](#api-reference)
 
 </div>
 
@@ -27,10 +28,9 @@
 
 ## Overview
 
-<img width="1915" height="850" alt="image" src="https://github.com/user-attachments/assets/c427a8fb-7dae-4ad1-92ff-6da40edac719" />
+<img width="1915" height="850" alt="KaryaSetu Workspace" src="https://github.com/user-attachments/assets/c427a8fb-7dae-4ad1-92ff-6da40edac719" />
 
-
-**KaryaSetu** (*"Bridge to Work"*) is an editorial-grade, low-footprint career intelligence and Applicant Tracking System (ATS) diagnostic engine. Built on **FastAPI** and **NVIDIA NIM** inference endpoints, it parses multi-format resumes, computes multi-signal compatibility against specific Job Descriptions or standalone industry rubrics, and continuously indexes live openings from direct corporate ATS feeds.
+**KaryaSetu** (*"Bridge to Work"*) — live at **[karyasetu-h3ma.onrender.com](https://karyasetu-h3ma.onrender.com/)** — is an editorial-grade, low-footprint career intelligence and Applicant Tracking System (ATS) diagnostic engine. Built on **FastAPI** and **NVIDIA NIM** inference endpoints, it parses multi-format resumes, computes multi-signal compatibility against specific Job Descriptions or standalone industry rubrics, and continuously indexes live openings from direct corporate ATS feeds.
 
 Engineered specifically to operate comfortably inside a **512 MB RAM** cloud container without heavy numerical dependencies (`numpy`/`torch`), KaryaSetu combines deterministic lexical-vector scoring with SHA-256 response caching to eliminate redundant inference calls and deliver sub-second repeat evaluations.
 
