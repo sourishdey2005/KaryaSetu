@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from backend.db import (
     fetch_all_jobs,
@@ -48,15 +49,15 @@ def index() -> str:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "KaryaSetu"}
+    return {"status": "ok"}
 
 
 def _resolve_resume(filename: str, raw_bytes: bytes) -> tuple[str, str, list[float], bool]:
-    if len(raw_bytes) > 6 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File exceeds 6 MB limit.")
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File exceeds 5 MB limit.")
 
     resume_text = extract_resume_text(filename, raw_bytes)
-    if len(resume_text) < 60:
+    if len(resume_text) < 50:
         raise HTTPException(status_code=400, detail="Insufficient readable text extracted from file.")
 
     r_hash = sha256_text(resume_text)
@@ -77,13 +78,18 @@ async def ats_audit(
 ) -> dict:
     raw_bytes = await resume.read()
     try:
-        r_hash, resume_text, res_emb, resume_cached = _resolve_resume(
-            resume.filename or "resume.pdf", raw_bytes
+        r_hash, resume_text, res_emb, resume_cached = await run_in_threadpool(
+            _resolve_resume, resume.filename or "resume.pdf", raw_bytes
         )
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Resume processing error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Resume parsing error: {exc}")
+    finally:
+        del raw_bytes
+        gc.collect()
 
     use_jd = mode == "targeted" and bool(job_description.strip())
     jd_clean = job_description.strip() if use_jd else ""
@@ -93,7 +99,6 @@ async def ats_audit(
     cached_result = get_cached_ats(cache_key)
     if cached_result:
         cached_result.pop("model_used", None)
-        gc.collect()
         return {
             "filename": resume.filename,
             "cache_hit": True,
@@ -107,10 +112,10 @@ async def ats_audit(
             jd_emb = get_embedding(jd_clean, input_type="passage")
             sem_sim = cosine_similarity(res_emb, jd_emb)
 
-        analysis = run_ats_evaluation(resume_text, jd_clean, sem_sim)
+        analysis = await run_in_threadpool(run_ats_evaluation, resume_text, jd_clean, sem_sim)
         save_cached_ats(cache_key, analysis)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Evaluation engine error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Evaluation error: {exc}")
     finally:
         gc.collect()
 
@@ -125,7 +130,7 @@ async def ats_audit(
 @app.post("/api/scrape")
 async def scrape_endpoint(role_filter: str = Form("")) -> dict:
     try:
-        stats = await scrape_live_jobs(role_filter=role_filter, limit_per_board=2)
+        stats = await scrape_live_jobs(role_filter=role_filter, limit_per_board=3)
         gc.collect()
         return {"status": "ok", **stats}
     except Exception as exc:
@@ -154,11 +159,18 @@ def list_jobs() -> dict:
 async def rank_jobs(resume: UploadFile = File(...)) -> dict:
     raw_bytes = await resume.read()
     try:
-        _, _, res_emb, resume_cached = _resolve_resume(resume.filename or "resume.pdf", raw_bytes)
+        _, _, res_emb, resume_cached = await run_in_threadpool(
+            _resolve_resume, resume.filename or "resume.pdf", raw_bytes
+        )
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Resume processing error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Resume parsing error: {exc}")
+    finally:
+        del raw_bytes
+        gc.collect()
 
     jobs = fetch_all_jobs(limit=120)
     if not jobs:
@@ -167,7 +179,7 @@ async def rank_jobs(resume: UploadFile = File(...)) -> dict:
     ranked = []
     for j in jobs:
         sim = cosine_similarity(res_emb, j["embedding"])
-        score = round(min(max(sim * 114, 0), 99.4), 1)
+        score = round(min(max(sim * 125, 0), 99.2), 1)
         ranked.append(
             {
                 "id": j["id"],
