@@ -35,6 +35,12 @@
     body { background-color: #F8F7F4; color: #141518; }
     .tabular { font-variant-numeric: tabular-nums; }
     .hairline { border-color: #E2E0D8; }
+    @keyframes spinSlow {
+      to { transform: rotate(360deg); }
+    }
+    .spinner-ring {
+      animation: spinSlow 0.8s linear infinite;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col font-sans antialiased selection:bg-forest selection:text-white">
@@ -64,9 +70,10 @@
         <button
           id="syncBtn"
           onclick="syncOpportunities()"
-          class="bg-ink hover:bg-neutral-800 text-white text-xs font-medium px-3.5 py-2 transition flex items-center gap-2"
+          class="bg-ink hover:bg-neutral-800 disabled:opacity-60 text-white text-xs font-medium px-3.5 py-2 transition flex items-center gap-2"
         >
-          <span>Sync Live Roles</span>
+          <span id="syncSpinner" class="hidden w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full spinner-ring"></span>
+          <span id="syncBtnLabel">Sync Live Roles</span>
         </button>
       </div>
     </div>
@@ -88,11 +95,11 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
       <!-- Left Column (7 cols): Resume & ATS Audit Engine -->
-      <section class="lg:col-span-7 bg-surface border hairline">
+      <section class="lg:col-span-7 bg-surface border hairline relative">
         <div class="px-6 py-4 border-b hairline flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 class="text-sm font-semibold uppercase tracking-wider text-ink">01 / Resume Diagnostic &amp; ATS Scoring</h1>
-            <p class="text-xs text-muted mt-0.5">Supports .pdf, .docx, and .doc • Powered by Nemotron-3-Ultra</p>
+            <p class="text-xs text-muted mt-0.5">Supports .pdf, .docx, and .doc • Semantic &amp; Rubric Evaluation</p>
           </div>
 
           <!-- Mode Switcher -->
@@ -166,17 +173,30 @@
             <button
               id="auditBtn"
               onclick="executeAudit()"
-              class="flex-1 min-w-[180px] bg-forest hover:bg-forestHover text-white text-xs font-semibold py-3 px-4 tracking-wide transition"
+              class="flex-1 min-w-[180px] bg-forest hover:bg-forestHover disabled:opacity-65 text-white text-xs font-semibold py-3 px-4 tracking-wide transition flex items-center justify-center gap-2"
             >
-              Run ATS Evaluation
+              <span id="auditBtnSpinner" class="hidden w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full spinner-ring"></span>
+              <span id="auditBtnLabel">Run ATS Evaluation</span>
             </button>
             <button
               id="rankBtn"
               onclick="rankOpportunities()"
-              class="flex-1 min-w-[180px] bg-surface hover:bg-paper text-ink border hairline text-xs font-semibold py-3 px-4 tracking-wide transition"
+              class="flex-1 min-w-[180px] bg-surface hover:bg-paper disabled:opacity-65 text-ink border hairline text-xs font-semibold py-3 px-4 tracking-wide transition flex items-center justify-center gap-2"
             >
-              Rank Indexed Opportunities
+              <span id="rankBtnSpinner" class="hidden w-3.5 h-3.5 border-2 border-ink/25 border-t-ink rounded-full spinner-ring"></span>
+              <span id="rankBtnLabel">Rank Indexed Opportunities</span>
             </button>
+          </div>
+        </div>
+
+        <!-- Professional Processing State (Shown while calculating ATS) -->
+        <div id="loadingPanel" class="hidden border-t hairline px-6 py-12 bg-paper/70">
+          <div class="flex flex-col items-center justify-center text-center max-w-sm mx-auto">
+            <div class="w-9 h-9 border-2 border-rule border-t-forest rounded-full spinner-ring mb-4"></div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-ink">Calculating ATS Compatibility</p>
+            <p class="text-xs text-muted mt-1 leading-relaxed">
+              Parsing document structure, evaluating keyword density, and scoring role alignment...
+            </p>
           </div>
         </div>
 
@@ -184,7 +204,7 @@
         <div id="reportPanel" class="hidden border-t hairline">
           <div class="px-6 py-3.5 bg-paper border-b hairline flex items-center justify-between">
             <span class="text-xs font-semibold uppercase tracking-wider text-ink">Diagnostic Report</span>
-            <span id="modelTag" class="font-mono text-[11px] text-muted"></span>
+            <span id="auditModeBadge" class="font-mono text-[11px] text-muted"></span>
           </div>
 
           <!-- Score Matrix -->
@@ -288,6 +308,34 @@
 
     window.addEventListener("DOMContentLoaded", loadInitialJobs);
 
+    async function safeFetchJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const rawText = await response.text();
+      let data = null;
+
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error(
+            response.ok
+              ? "Received malformed response from server."
+              : `Server error (${response.status}): Request timed out or interrupted. Please retry.`
+          );
+        }
+      }
+
+      if (!response.ok) {
+        throw new Error((data && data.detail) || `Request failed with status ${response.status}.`);
+      }
+
+      if (!data) {
+        throw new Error("Server returned an empty response. Please try again.");
+      }
+
+      return data;
+    }
+
     function setStatus(message, type = "ok", badge = "") {
       const bar = document.getElementById("statusBar");
       const dot = document.getElementById("statusDot");
@@ -334,8 +382,7 @@
 
     async function loadInitialJobs() {
       try {
-        const res = await fetch("/api/jobs");
-        const data = await res.json();
+        const data = await safeFetchJson("/api/jobs");
         if (data.jobs && data.jobs.length > 0) {
           allOpportunities = data.jobs;
           renderJobs(allOpportunities);
@@ -346,21 +393,23 @@
     async function syncOpportunities() {
       const filterVal = document.getElementById("roleFilter").value;
       const btn = document.getElementById("syncBtn");
+      const spinner = document.getElementById("syncSpinner");
+      const label = document.getElementById("syncBtnLabel");
+
       btn.disabled = true;
-      setStatus("Collecting live roles from Greenhouse & Lever career feeds...", "busy");
+      spinner.classList.remove("hidden");
+      label.textContent = "Syncing...";
+      setStatus("Collecting live roles from career feeds...", "busy");
 
       const fd = new FormData();
       fd.append("role_filter", filterVal);
 
       try {
-        const res = await fetch("/api/scrape", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Sync failed");
-
+        const data = await safeFetchJson("/api/scrape", { method: "POST", body: fd });
         setStatus(
-          `Index updated: ${data.newly_added} new roles embedded, ${data.already_cached} deduplicated from cache.`,
+          `Index updated: ${data.newly_added} new roles indexed, ${data.already_cached} deduplicated from cache.`,
           "ok",
-          "SQLite Vector Cache"
+          "Vector Index Ready"
         );
 
         const resumeInput = document.getElementById("resumeInput");
@@ -373,33 +422,44 @@
         setStatus(err.message, "error");
       } finally {
         btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "Sync Live Roles";
       }
     }
 
     async function rankOpportunities() {
       const fileInput = document.getElementById("resumeInput");
       if (!fileInput.files.length) {
-        return setStatus("Upload a .pdf, .docx, or .doc resume to compute semantic role rankings.", "error");
+        return setStatus("Upload a .pdf, .docx, or .doc resume to compute role rankings.", "error");
       }
 
-      setStatus("Computing semantic cosine similarity across indexed roles...", "busy");
+      const btn = document.getElementById("rankBtn");
+      const spinner = document.getElementById("rankBtnSpinner");
+      const label = document.getElementById("rankBtnLabel");
+
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = "Ranking Roles...";
+      setStatus("Computing semantic compatibility across indexed roles...", "busy");
+
       const fd = new FormData();
       fd.append("resume", fileInput.files[0]);
 
       try {
-        const res = await fetch("/api/rank-jobs", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Ranking failed");
-
+        const data = await safeFetchJson("/api/rank-jobs", { method: "POST", body: fd });
         allOpportunities = data.matches || [];
         renderJobs(allOpportunities);
         setStatus(
           `Ranked ${allOpportunities.length} opportunities against your resume.`,
           "ok",
-          data.resume_cached ? "Resume Embedding: CACHED" : "Resume Embedding: NEW"
+          data.resume_cached ? "Profile Cache Hit" : "Profile Indexed"
         );
       } catch (err) {
         setStatus(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "Rank Indexed Opportunities";
       }
     }
 
@@ -480,8 +540,17 @@
       }
 
       const btn = document.getElementById("auditBtn");
+      const btnSpinner = document.getElementById("auditBtnSpinner");
+      const btnLabel = document.getElementById("auditBtnLabel");
+      const loadingPanel = document.getElementById("loadingPanel");
+      const reportPanel = document.getElementById("reportPanel");
+
       btn.disabled = true;
-      setStatus("Running Nemotron-3-Ultra reasoning & deterministic ATS checks...", "busy");
+      btnSpinner.classList.remove("hidden");
+      btnLabel.textContent = "Calculating ATS...";
+      reportPanel.classList.add("hidden");
+      loadingPanel.classList.remove("hidden");
+      setStatus("Analyzing resume and computing ATS score...", "busy");
 
       const fd = new FormData();
       fd.append("resume", fileInput.files[0]);
@@ -489,12 +558,12 @@
       fd.append("mode", currentMode);
 
       try {
-        const res = await fetch("/api/ats-audit", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Evaluation failed");
-
+        const data = await safeFetchJson("/api/ats-audit", { method: "POST", body: fd });
         const a = data.analysis;
-        document.getElementById("reportPanel").classList.remove("hidden");
+
+        loadingPanel.classList.add("hidden");
+        reportPanel.classList.remove("hidden");
+
         document.getElementById("metricComposite").textContent = `${a.overall_ats_score}%`;
         document.getElementById("metricKeyword").textContent = `${a.keyword_score}%`;
         document.getElementById("metricImpact").textContent = `${a.impact_score}%`;
@@ -502,12 +571,13 @@
         if (a.mode === "targeted_jd" && a.semantic_similarity_pct !== null) {
           document.getElementById("metricFourthLabel").textContent = "Vector Match";
           document.getElementById("metricFourth").textContent = `${a.semantic_similarity_pct}%`;
+          document.getElementById("auditModeBadge").textContent = "JD Comparison";
         } else {
           document.getElementById("metricFourthLabel").textContent = "Structure";
           document.getElementById("metricFourth").textContent = `${a.structure_score}%`;
+          document.getElementById("auditModeBadge").textContent = "General Benchmark";
         }
 
-        document.getElementById("modelTag").textContent = a.model_used || "nemotron-3-ultra";
         document.getElementById("detectedRoleBadge").textContent = a.detected_role ? `Profile: ${a.detected_role}` : "";
         document.getElementById("summaryText").textContent = a.executive_summary || "";
 
@@ -534,12 +604,15 @@
         setStatus(
           `Audit complete for ${data.filename}.`,
           "ok",
-          data.cache_hit ? "0 Tokens Used (SHA-256 Cache Hit)" : "Fresh Nemotron-3-Ultra Audit"
+          data.cache_hit ? "Instant Cache Hit" : "Evaluation Complete"
         );
       } catch (err) {
+        loadingPanel.classList.add("hidden");
         setStatus(err.message, "error");
       } finally {
         btn.disabled = false;
+        btnSpinner.classList.add("hidden");
+        btnLabel.textContent = "Run ATS Evaluation";
       }
     }
   </script>
