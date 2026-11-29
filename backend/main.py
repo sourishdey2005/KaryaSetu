@@ -1,8 +1,8 @@
 import gc
 from pathlib import Path
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from backend.db import (
     fetch_all_jobs,
@@ -25,6 +25,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Server processing error: {str(exc)}"},
+    )
 
 
 @app.on_event("startup")
@@ -74,6 +82,8 @@ async def ats_audit(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Resume processing error: {exc}")
 
     use_jd = mode == "targeted" and bool(job_description.strip())
     jd_clean = job_description.strip() if use_jd else ""
@@ -82,6 +92,7 @@ async def ats_audit(
 
     cached_result = get_cached_ats(cache_key)
     if cached_result:
+        cached_result.pop("model_used", None)
         gc.collect()
         return {
             "filename": resume.filename,
@@ -99,7 +110,7 @@ async def ats_audit(
         analysis = run_ats_evaluation(resume_text, jd_clean, sem_sim)
         save_cached_ats(cache_key, analysis)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"NVIDIA NIM Inference Error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Evaluation engine error: {exc}")
     finally:
         gc.collect()
 
@@ -114,11 +125,11 @@ async def ats_audit(
 @app.post("/api/scrape")
 async def scrape_endpoint(role_filter: str = Form("")) -> dict:
     try:
-        stats = await scrape_live_jobs(role_filter=role_filter, limit_per_board=3)
+        stats = await scrape_live_jobs(role_filter=role_filter, limit_per_board=2)
         gc.collect()
         return {"status": "ok", **stats}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Scraper Error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Role sync error: {exc}")
 
 
 @app.get("/api/jobs")
@@ -146,6 +157,8 @@ async def rank_jobs(resume: UploadFile = File(...)) -> dict:
         _, _, res_emb, resume_cached = _resolve_resume(resume.filename or "resume.pdf", raw_bytes)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Resume processing error: {exc}")
 
     jobs = fetch_all_jobs(limit=120)
     if not jobs:
